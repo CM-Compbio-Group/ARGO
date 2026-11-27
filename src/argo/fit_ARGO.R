@@ -46,7 +46,7 @@ fit_ARGO <- function(data_env){
   if(!(all(c('sample_id', 'bin', 'condition') %in% colnames(metadata)))){
     stop('Value Error : metadata must have columns "sample_id", "bin" and "condition')
   }
-  stopifnot("counts matrix and metadata must be ordered" = all(rownames(counts) == metadata$grid_key))
+  stopifnot("counts matrix and metadata must be ordered" = all(rownames(counts) == metadata$cell_id))
   
   if(!is.numeric(CONTRAST_VECTOR)){
     stop('Type Error: contrast vector must be numeric vector')

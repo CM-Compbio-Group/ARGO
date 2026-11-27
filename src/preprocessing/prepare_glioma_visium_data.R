@@ -18,7 +18,7 @@ brain <- read_rds('~/Desktop/brain-seurat-objects/visium.rds')
 ivy <- levels(brain$ivy_niche)
 ## convert to relative scores for spots
 raw_scores <- as.matrix(brain@meta.data[, ivy])
-# Temperature tau = 0.15 controls sharpness toward the 4 vertices
+
 beta <- 0.05
 scores_softplus <- scale(beta * log1p(exp(raw_scores/beta)))
 N_BINS <- 65

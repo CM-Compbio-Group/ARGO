@@ -68,7 +68,7 @@ computeNegLogLikelihoodGradient <- function(par, argo_env){
       gradients[3 + dd] <- -snx * sum(diag_P_full[slide_mask]) + 
         2*LAMBDA*snx # regulraization term
     }
-    return(gradients * exp(.current_params)) ## return log-gradients 
+    return(unname(gradients * exp(.current_params))) ## return log-gradients 
   })
 }
 
@@ -84,9 +84,7 @@ computeNegLogLikelihood <- function(par, argo_env){
     sigma_d <- ifelse(FIT_DONOR, exp(.current_params[3]), 0) ## donor-variation 
     sigma_n <- exp(.current_params[4:length(.current_params)]) ## noise terms for each timepoint
     
-    # noise matrix
-    Sigma <- diag(sigma_n[noise_diag]^2)
-    
+
     if(KERNEL == 'RBF'){
       K_kernel <- sigma_f^2 * exp(-0.5 * dsqx / (bw^2)) 
     } else if(KERNEL == 'Matern5'){
@@ -100,10 +98,11 @@ computeNegLogLikelihood <- function(par, argo_env){
     
     ## cov KERNEL for full data
     ## add a numerical-safety jitter term to the covariance KERNEL
-    K <- kronecker(B, K_kernel) + kronecker(Sigma, diag(N)) 
+    K <- kronecker(B, K_kernel) 
+    diag(K) <- diag(K) + kronecker(sigma_n[noise_diag]^2, rep(1,N)) 
     
     ## project to observed data
-    K <- projection %*% tcrossprod(K, projection) + 
+    K <- K[obs_idx, obs_idx] + 
       sigma_d^2 * cov_donor +  
       1e-6 * diag(length(feature_vec))
     

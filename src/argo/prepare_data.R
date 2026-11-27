@@ -3,7 +3,7 @@ source('src/argo/00-load-packages.R')
 
 CHECK_SPARSITY <- FALSE
 
-ad <- anndata::read_h5ad('~/Desktop/integrated_anndata.h5ad')
+ad <- anndata::read_h5ad('~/Desktop/objects/integrated_anndata.h5ad')
 counts <- as.matrix(ad$layers['counts'])
 
 ## only keep the columns of interest
