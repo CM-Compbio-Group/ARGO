@@ -40,7 +40,7 @@ obs_idx_0 <- argo_env$obs_idx-1L
 argo_env$KERNEL <- 'RBF'
 
 (lb <- bench::mark(
-  f_a=gradients(par = parInt, dist_ = argo_env$r_x,sq_dist_ = argo_env$dsqx,
+  f_a=nll(par = parInt, dist_ = argo_env$r_x,sq_dist_ = argo_env$dsqx,
           B = argo_env$B,cov_donor = argo_env$cov_donor,
           noise_diag = noise_diag_0,
           obs_idx=obs_idx_0,
@@ -50,7 +50,7 @@ argo_env$KERNEL <- 'RBF'
           LAMBDA = 1.0,
           FIT_DONOR = TRUE
   ),
-  f_b=computeNegLogLikelihoodGradient(parInt, argo_env),
+  f_b=computeNegLogLikelihood(parInt, argo_env),
   min_iterations = 200
   )
 )
