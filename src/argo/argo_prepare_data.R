@@ -143,8 +143,8 @@ argo_prepare_data <- function(counts, metadata, N_BINS=30L, coord_axis=c('pseudo
   for(i in seq_len(n_obs)){
     projection_matrix[i, matched_indices[i]] <- 1
   }
-  dim(projection_matrix)
-  
+  print(dim(projection_matrix))
+  obs_idx <- max.col(projection_matrix, ties.method='first')-1L
   #=========================================
   ## prepare the coregionalization matrix
   #=========================================
@@ -153,15 +153,14 @@ argo_prepare_data <- function(counts, metadata, N_BINS=30L, coord_axis=c('pseudo
   
   W <- model.matrix(~0 + slide_df[[covar]])
   B <- tcrossprod(W) 
-  # image(B)
   
   noise_diag <- as.numeric(slide_df %>% pull(covar))
+  noise_groups=lapply(1:max(noise_diag), function(j) which(rep(noise_diag==j, each=N_BINS))-1L)
   
   ## donor-intercept structure in observed space
   if(!is.null(intercept_column)){
     Z_donor <- model.matrix(~0 + bin_meta[[intercept_column]])
     cov_donor <- tcrossprod(Z_donor)
-    # image(cov_donor)
   }
   
   stopifnot('counts matrix is not aligned with metadata' = all(rownames(bin_cts)
@@ -195,7 +194,9 @@ argo_prepare_data <- function(counts, metadata, N_BINS=30L, coord_axis=c('pseudo
     W=W,
     B=B,
     cov_donor=cov_donor,
-    noise_diag=noise_diag
+    noise_diag=noise_diag,
+    noise_groups=noise_groups,
+    obs_idx=obs_idx
   ), class = 'ARGO')
 
   return(argo_env)

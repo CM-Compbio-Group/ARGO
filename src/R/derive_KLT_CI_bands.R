@@ -1,15 +1,25 @@
 ## KLT approximation of posterior covariance
-KLT_CI_bands <- function(sigma, n_samples = 1e3, conf.level = .99){
+KLT_CI_bands <- function(sigma, var_explained=0.99,n_samples = 1e3, conf.level = .99){
+  
   
   ## eigen decomposition of the cov kernel under H0
   eig <- eigen(sigma)
   ## filter by eigen values
-  lmax <- eig$values[1]
-  m <- which(eig$values < 1e-6*lmax)[1]
   
-  if(is.na(m)){
-    m <- length(eig$values)
-  }
+  evals <- eig$values  
+  
+  ## restrict to number of eigenvalues explaining specified fraction of total variance
+  cum_var <- cumsum(evals) / sum(evals)
+  m <- sum(cum_var <= var_explained)
+  
+  # Ensure at least 1 dimension is kept if the first eigenvalue dominates >99%
+  if (m == 0) m <- 1
+  # lmax <- eig$values[1]
+  # m <- which(eig$values < 1e-6*lmax)[1]
+  # 
+  # if(is.na(m)){
+  #   m <- length(eig$values)
+  # }
   
   ## represent the process as sum of iid std normal variables
   lambda <- diag(eig$values[1:m])
@@ -33,8 +43,9 @@ KLT_CI_bands <- function(sigma, n_samples = 1e3, conf.level = .99){
   G = U %*% sqrt(lambda) %*% Z
   
   ## find the limits of the confidence band using quantile estimate for more stability
-  band <- apply(G, 1, quantile, .999)
+  band <- apply(G, 1, quantile, .995)
   
-  return(list('band' = band, 'dof' = m))  
+  return(band)
+  # return(list('band' = band, 'dof' = m))  
   
 }

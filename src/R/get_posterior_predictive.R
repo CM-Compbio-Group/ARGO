@@ -52,10 +52,10 @@ get_posterior_predictive <- function(feature, argo_env){
     ##--------------------------------------------------
     ## if we want donor-specific shifted curves for each mouse
     if(FIT_DONOR){
-      donor_levels <- levels(metadata$sample_id)
-      test_donors <- rep(metadata %>% distinct(sample_id) %>% pull(), each=M)
+      donor_levels <- levels(metadata$donor_id)
+      test_donors <- rep(metadata %>% distinct(donor_id) %>% pull(), each=M)
       Z_test <- model.matrix(~0 + factor(test_donors, levels = donor_levels))
-      Z_obs <- model.matrix(~0 + metadata$sample_id)
+      Z_obs <- model.matrix(~0 + metadata$donor_id)
       cov_donor_star <- tcrossprod(Z_test, Z_obs)
       Ktx_obs <- tcrossprod(kronecker(B, Ktx) , projection) + sigma_d^2*cov_donor_star
     }else{

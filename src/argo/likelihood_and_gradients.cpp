@@ -11,6 +11,7 @@ struct ARGOcache{
   arma::mat K_kernel;
   arma::mat K_obs;
   arma::mat K_chol;
+  arma::mat K_inv;
   arma::vec v;
 };
 
@@ -63,6 +64,7 @@ void update_ARGO_cache(const arma::vec& par,
     K += std::pow(sigma_d,2)*cov_donor;
   }
   
+  cache.K_inv=arma::inv_sympd(K);
   cache.K_chol=arma::chol(K);
   cache.v=arma::solve(arma::trimatl(cache.K_chol.t()), y_);
   
@@ -76,6 +78,7 @@ double nll(const arma::vec& par,
            const arma::mat& B,
            const arma::mat& cov_donor,
            const arma::uvec& noise_diag,
+           const std::vector<arma::uvec> noise_groups,
            const arma::uvec& obs_idx,
            const int N,
            const double LAMBDA,
@@ -106,6 +109,7 @@ Rcpp::NumericVector gradients(const arma::vec& par,
                     const arma::mat& B,
                     const arma::mat& cov_donor,
                     const arma::uvec& noise_diag,
+                    const std::vector<arma::uvec> noise_groups,
                     const arma::uvec& obs_idx,
                     const int N,
                     const double LAMBDA,
@@ -140,8 +144,7 @@ Rcpp::NumericVector gradients(const arma::vec& par,
   
  
   arma::vec alpha=arma::solve(arma::trimatu(cache.K_chol), cache.v);
-  arma::mat U_inv=arma::inv(arma::trimatu(cache.K_chol));
-  arma::mat P=alpha*alpha.t() - U_inv*U_inv.t();
+  arma::mat P=alpha*alpha.t() - cache.K_inv;
   
   arma::mat bwTemp=arma::kron(B, dKbw).eval().submat(obs_idx, obs_idx);
   gradients(0)= -0.5*arma::accu(P % bwTemp); // no need to transpose
@@ -156,8 +159,7 @@ Rcpp::NumericVector gradients(const arma::vec& par,
   diag_P_full.elem(obs_idx)=P.diag();
   for(arma::uword j=0; j < sigma_n.n_elem; ++j){
     double sigma=sigma_n(j);
-    arma::uvec slide_mask= arma::repelem((noise_diag == j), N, 1);
-    gradients(3+j) = -sigma*arma::sum(diag_P_full.elem(arma::find(slide_mask))) + 
+    gradients(3+j) = -sigma*arma::sum(diag_P_full.elem(noise_groups[j])) +
       2*LAMBDA*sigma;
   }
   

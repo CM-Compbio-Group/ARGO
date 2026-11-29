@@ -1,9 +1,7 @@
 source('src/argo/00-load-packages.R')
 source('src/argo/argo_prepare_data.R')
 
-library(profvis)
 library(bench)
-library(microbenchmark)
 
 ad <- anndata::read_h5ad('~/Desktop/objects/integrated_anndata.h5ad')
 counts <- as.matrix(ad$layers['counts'])
@@ -17,120 +15,103 @@ stopifnot('counts ordering does not match with metadata' = all(rownames(counts) 
 
 argo_env <- argo_prepare_data(counts, metadata)
 
-feature<-'Olig2'
+
+
+feature<-'Olig1'
 argo_env$feature_vec <- argo_env$counts[, feature] # extract counts data for this feature
+argo_env$KERNEL<-'RBF'
 argo_env$FIT_DONOR<-TRUE
 argo_env$LAMBDA<-1.0
-argo_env$obs_idx <- max.col(argo_env$projection, ties.method='first')
+
 # randomly initialize likelihood parameters 
 log_bw <- runif(1, log(.1), log(.5))
 # compute empirical variation in expt1 by condition group
-emp_sd <- tapply(argo_env$feature_vec, argo_env$metadata$condition, sd, na.rm = T)
-
+emp_sd <- tapply(feature_vec, argo_env$metadata$condition, sd, na.rm = T)
 log_sigma_f <-  log(mean(emp_sd) * sqrt(0.7)) ## 70% variance to signal
 log_sigma_n <- log(emp_sd * sqrt(0.3)) ## 30% variance to noise
 
-sd_val <- tapply(argo_env$feature_vec, argo_env$metadata$condition_key, sd, na.rm=T); # SD across donors within each bin
+sd_val <- tapply(feature_vec, argo_env$metadata$condition_key, sd, na.rm=T); # SD across donors within each bin
 log_sigma_d <- mean(sd_val, na.rm=T) # mean SD across all age groups
 
 parInt <- c(log_bw, log_sigma_f, log_sigma_d, log_sigma_n)
 
-noise_diag_0 <- argo_env$noise_diag-1L
-obs_idx_0 <- argo_env$obs_idx-1L
-argo_env$KERNEL <- 'RBF'
+(lb <- bench::mark(
+  rcpp = stats::optim(par = parInt, 
+                      fn = nll, 
+                      gr = gradients,
+                      dist_=argo_env$r_x, 
+                      sq_dist_=argo_env$dsqx,
+                      y_=feature_vec, 
+                      B=argo_env$B,
+                      cov_donor=argo_env$cov_donor, 
+                      noise_diag=argo_env$noise_diag-1L, 
+                      noise_groups=argo_env$noise_groups,
+                      obs_idx=argo_env$obs_idx,
+                      N=argo_env$N,
+                      LAMBDA=LAMBDA,
+                      KERNEL=KERNEL, 
+                      FIT_DONOR=FIT_DONOR,
+                      method = 'L-BFGS-B', 
+                      lower = c(min_log_bw, rep(-3, 2 + max(argo_env$noise_diag))),
+                      upper = c(log(7),  rep(3, 2 + max(argo_env$noise_diag))),
+                      control = list(maxit = 1000, 
+                                     trace = 0,
+                                     factr=1e10)
+  ),
+  r=stats::optim(par = parInt, 
+               fn = computeNegLogLikelihood,
+               gr = computeNegLogLikelihoodGradient,
+               argo_env=argo_env,
+               method = 'L-BFGS-B',
+               lower = c(min_log_bw, rep(-3, 2 + max(argo_env$noise_diag))),
+               upper = c(log(7),  rep(3, 2 + max(argo_env$noise_diag))),
+               control = list(maxit = 1000,
+                              trace = 0,
+                              factr=1e10)
+  ),
+  min_iterations = 5)
+)
+  
+
+
+min_bw <- min(dist(argo_env$coords)) * 0.5
+min_log_bw <- log(min_bw)
+max_bw <- 3*diff(range(argo_env$coords))
+max_log_bw <- log(max_bw)
+
+
 
 (lb <- bench::mark(
-  f_a=nll(par = parInt, dist_ = argo_env$r_x,sq_dist_ = argo_env$dsqx,
-          B = argo_env$B,cov_donor = argo_env$cov_donor,
-          noise_diag = noise_diag_0,
-          obs_idx=obs_idx_0,
-          y_ = argo_env$feature_vec, 
-          N = argo_env$N,
-          KERNEL = argo_env$KERNEL,
-          LAMBDA = 1.0,
-          FIT_DONOR = TRUE
+  rcpp = stats::optim(par = parInt, 
+                             fn = nll, 
+                             gr = gradients,
+                             dist_=argo_env$r_x, sq_dist_=argo_env$dsqx,
+                             y_=argo_env$feature_vec, B=argo_env$B,
+                             cov_donor=argo_env$cov_donor, 
+                             noise_diag=argo_env$noise_diag-1L, 
+                             noise_groups=noise_groups,
+                             obs_idx=argo_env$obs_idx-1L,
+                             N=argo_env$N, LAMBDA=argo_env$LAMBDA,
+                             KERNEL=argo_env$KERNEL, 
+                             FIT_DONOR=argo_env$FIT_DONOR,
+                             method = 'L-BFGS-B', 
+                             lower = c(min_log_bw, rep(-3, 2 + max(argo_env$noise_diag))),
+                             upper = c(log(7),  rep(3, 2 + max(argo_env$noise_diag))),
+                             control = list(maxit = 1000, 
+                                            trace = 0,
+                                            factr=1e10)
   ),
-  f_b=computeNegLogLikelihood(parInt, argo_env),
-  min_iterations = 200
+  # r=stats::optim(par = parInt, 
+  #                fn = computeNegLogLikelihood, 
+  #                gr = computeNegLogLikelihoodGradient,
+  #                argo_env=argo_env,
+  #                method = 'L-BFGS-B', 
+  #                lower = c(min_log_bw, rep(-3, 2 + max(argo_env$noise_diag))),
+  #                upper = c(log(7),  rep(3, 2 + max(argo_env$noise_diag))),
+  #                control = list(maxit = 1000, 
+  #                               trace = 0)
+  # ),
+  min_iterations = 20
   )
 )
 
-
-(lb <- bench::mark(
-  f_a=nll(par = parInt, dist_ = argo_env$r_x,sq_dist_ = argo_env$dsqx,
-      B = argo_env$B,cov_donor = argo_env$cov_donor,
-      noise_diag = noise_diag_0,
-      obs_idx=obs_idx_0,
-      y_ = argo_env$feature_vec, N = argo_env$N,
-      KERNEL = argo_env$KERNEL,
-      LAMBDA = 1.0,
-      FIT_DONOR = TRUE
-  ),
-  f_b=computeNegLogLikelihood(parInt, argo_env),
-  min_iterations = 100
-  )
-)
-
-plot(lb)
-
-microbenchmark(
-  nll(par = parInt, dist_ = argo_env$r_x,sq_dist_ = argo_env$dsqx,
-      B = argo_env$B,cov_donor = argo_env$cov_donor,noise_diag = argo_env$noise_diag-1L,
-      W=argo_env$W,y_ = argo_env$feature_vec, N = argo_env$N,
-      KERNEL = 'RBF',LAMBDA = 1.0,projection = argo_env$projection, FIT_DONOR = TRUE
-  ),
-  computeNegLogLikelihood(parInt, argo_env),
-  times = 10L,
-  unit = "us"
-)
-
-
-argo_env$features_to_fit <- sample(ad$var$gene_symbol, size = 20, replace = F)
-system.time({
-  fit_kernel_params(argo_env)
-})
-
-
-
-system.time({
-  fit_kernel_params(argo_env)
-})
-
-
-
-# only profile the likelihood function and gradient calls
-with(argo_env, {
-  ## set variables for fitting covariance kernels
-  r_x <- as.matrix(dist(coords));  dsqx <- r_x^2 # pairwise distances for fitting covariance kernels
-  M <- N
-  test_coords <- coords
-  r_t <- r_x; dsqt <- dsqx
-  r_tx <- r_x; dsqtx <- dsqx
-  KERNEL = 'RBF'
-  FIT_DONOR <- TRUE
-  FIT_CONDITIONAL_NOISE <- TRUE
-  LAMBDA <- 1 # regularization for noise terms in GP fits
-  
-  feature<-'Olig2'
-  feature_vec <- counts[, feature] # extract counts data for this feature
-  
-  # randomly initialize likelihood parameters 
-  log_bw <- runif(1, log(.1), log(.5))
-  # compute empirical variation in expt1 by condition group
-  emp_sd <- tapply(feature_vec, metadata$condition, sd, na.rm = T)
-  
-  log_sigma_f <-  log(mean(emp_sd) * sqrt(0.7)) ## 70% variance to signal
-  log_sigma_n <- log(emp_sd * sqrt(0.3)) ## 30% variance to noise
-  
-  sd_val <- tapply(feature_vec, metadata$condition_key, sd, na.rm=T); # SD across donors within each bin
-  log_sigma_d <- mean(sd_val, na.rm=T) # mean SD across all age groups
-  
-  parInt <- c(log_bw, log_sigma_f, log_sigma_d, log_sigma_n)
-})
-
-lbg <- bench::mark(
-  # nll <- computeNegLogLikelihood(argo_env$parInt,argo_env),
-  nllG <- computeNegLogLikelihoodGradient(argo_env$parInt,argo_env)
-)
-
-profvis(computeNegLogLikelihood(argo_env$parInt,argo_env), interval = .01, rerun = T)

@@ -1,21 +1,13 @@
-plot_posterior <- function(y_pred, argo_env){
-  
+plot_posterior <- function(y_pred,feature, argo_env){
+  argo_env$.feature <- feature
   with(argo_env, {
-    
-  # if(FIT_DONOR){
-  #   donor_levels <- levels(metadata$donor_id)
-  #   test_donors <- rep(metadata %>% distinct(sample_id, donor_id) %>% pull(donor_id), each=M)
-  #   Z_test <- model.matrix(~0 + factor(test_donors, levels = donor_levels))
-  #   Z_obs <- model.matrix(~0 + metadata$donor_id)
-  #   cov_donor_star <- tcrossprod(Z_test, Z_obs)
-  #   Ktx_obs <- tcrossprod(kronecker(B, Ktx) , projection) + sigma_d^2*cov_donor_star
-  # }
+    feature_vec <- counts[, .feature]
   ##--------------------------------------------------
   ##plot the data
   ##--------------------------------------------------
   slide_df <- metadata %>% distinct(sample_id, donor_id, condition)
   grid_df <- expand.grid(
-    coord_x   = test_coords,
+    coord_x   = coords,
     sample_id = slide_df$sample_id
   )
   grid_df <- merge(grid_df, slide_df, by = "sample_id", sort = FALSE)
@@ -32,8 +24,8 @@ plot_posterior <- function(y_pred, argo_env){
   ## subsetting after i have the posterior fits
   plot_meta <- bind_cols(metadata, feature = feature_vec)
   
-  gp_df <- filter(gp_df, condition %in% c('24wk', '90wk'))
-  plot_meta <- filter(plot_meta, condition %in% c('24wk', '90wk'))
+  # gp_df <- filter(gp_df, condition %in% c('24wk', '90wk'))
+  # plot_meta <- filter(plot_meta, condition %in% c('24wk', '90wk'))
   
   
   # 2. Compute the mean trajectory across slides within each condition group
@@ -44,7 +36,7 @@ plot_posterior <- function(y_pred, argo_env){
   
   # 3. Plot the clean mean curve
   p <- ggplot(data = plot_meta, 
-              aes(x = coord_x, y = feature, color = donor_id)) +
+              aes(x = coord_1, y = feature, color = donor_id)) +
     geom_jitter(
       width = 0.015,
       height = 0,
@@ -100,7 +92,6 @@ plot_posterior <- function(y_pred, argo_env){
       legend.text = element_text(size = 8, face = "plain")
       
     )
-  
   return(p)
   })
 }

@@ -23,5 +23,5 @@ compute_analytical_pvalue <- function(sigma_statistic, stat, var_explained = 0.9
   log_p_ln <- pchisq(Dobs, df = K, lower.tail = FALSE, log.p = TRUE)
   log_p_10 <- log_p_ln / log(10)
   return(-log_p_10)
-  
 }
+

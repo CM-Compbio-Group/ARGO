@@ -10,10 +10,10 @@ contrast_test_with_funGP <- function(feature, argo_env){
     feature_vec <- counts[, .feature]
     
     ## unload the GP parameters
-    bw = params[1]
-    sigma_f = params[2]
-    sigma_d = ifelse(FIT_DONOR, params[3], 0)
-    sigma_n = params[4:length(params)]
+    bw = exp(params[1])
+    sigma_f = exp(params[2])
+    sigma_d = ifelse(FIT_DONOR, exp(params[3]), 0)
+    sigma_n = exp(params[4:length(params)])
     Sigma <- diag(sigma_n[noise_diag] ^ 2)
     
     ## compute covariance kernel
@@ -52,7 +52,9 @@ contrast_test_with_funGP <- function(feature, argo_env){
     S12_obs <- tcrossprod(kronecker(t(W), Ktx), projection)
     
     S22_H1 <- kronecker(B, Kxx) + kronecker(Sigma, diag(N)) 
-    S22_H1_obs <- projection %*% tcrossprod(S22_H1, projection) + sigma_d^2*cov_donor
+    S22_H1_obs <- projection %*% tcrossprod(S22_H1, projection) + 
+                  sigma_d^2*cov_donor + 
+                  1e-6 * diag(length(feature_vec))
     U_f <- chol(S22_H1_obs)
     S22_H1_inv <- chol2inv(U_f)
     
@@ -71,7 +73,9 @@ contrast_test_with_funGP <- function(feature, argo_env){
     S22_H0 <- kronecker(B_contrast, Kxx) + kronecker(Sigma, diag(N)) 
     
     ## project into observed data
-    S22_H0_obs <- projection %*% tcrossprod(S22_H0, projection) + sigma_d^2*cov_donor
+    S22_H0_obs <- projection %*% tcrossprod(S22_H0, projection) + 
+      sigma_d^2*cov_donor+
+      1e-6 * diag(length(feature_vec))
     
     
     ## derive covariance of the test statistic
@@ -82,20 +86,21 @@ contrast_test_with_funGP <- function(feature, argo_env){
     sigma_statistic <- (sigma_statistic + t(sigma_statistic)) / 2
     
     ## global analytical p-value against null hypothesis
-    fgp_res <- list('statistic' = fungp_test_statistic,
-                    'neglogp' =  compute_analytical_pvalue(sigma_statistic, fungp_test_statistic),
-                    'deviation' = fungp_test_statistic[index]
+    fgp_res <- list('test_statistic' = fungp_test_statistic,
+                    'cov_statistic'=sigma_statistic
+                    # 'neglogp' =  compute_analytical_pvalue(sigma_statistic, fungp_test_statistic),
+                    # 'deviation' = fungp_test_statistic[index]
                     )
     
-    if(RETURN_CONF_BANDS){
-      klt <- KLT_CI_bands(sigma_statistic, 
-                          n_samples = n_monte_carlo_simulations, 
-                          conf.level = conf_level_alpha)
-      return(append(fgp_res, klt))  
-    }
-    else{
+    # if(RETURN_CONF_BANDS){
+    #   klt <- KLT_CI_bands(sigma_statistic, 
+    #                       n_samples = n_monte_carlo_simulations, 
+    #                       conf.level = conf_level_alpha)
+    #   return(append(fgp_res, klt))  
+    # }
+    # else{
       return(fgp_res)
-    }
+    # }
   })
 }
    
