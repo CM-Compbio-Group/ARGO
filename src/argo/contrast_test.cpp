@@ -5,19 +5,23 @@ using namespace Rcpp;
 using namespace arma;
 
 // [[Rcpp::export]]
-arma::vec ARGO_get_posterior_predictive(
+arma::vec ARGO_gp_posterior(
     const arma::vec& par, 
     const int N,
-    const arma::mat& dist_,
-    const arma::mat& sq_dist_,
+    const arma::mat& rx,
+    const arma::mat& dsqx,
+    const arma::mat& rtx,
+    const arma::mat& dsqtx,
     const arma::vec& y_,
     const arma::mat& B,
-    const arma::mat& W,
     const arma::mat& cov_donor,
     const arma::uvec& noise_diag,
     const arma::uvec& obs_idx,
     const std::string KERNEL,
-    const bool FIT_DONOR
+    const bool FIT_DONOR,
+    const int n_donors,
+    const arma::vec& obs_donor,
+    const arma::vec& sample_donor
 ){
   // get posterior predictive GP curves for the features given parameter estimates
   int p=par.n_elem; //no. of parameters
@@ -29,38 +33,67 @@ arma::vec ARGO_get_posterior_predictive(
   double sf2=std::pow(sigma_f,2);
   double bw2=std::pow(bw, 2);
   
-  arma::mat K_kernel;
+  arma::mat Kxx, Ktx;
   if (KERNEL=="RBF"){
-    K_kernel=sf2*arma::exp(-0.5*sq_dist_ / bw2);
+    Kxx=sf2*arma::exp(-0.5*dsqx / bw2);
+    Ktx=sf2*arma::exp(-0.5*dsqtx/bw2);
   } else if(KERNEL=="Matern3"){
-    arma::mat matern_exp=std::sqrt(3)*dist_/bw;
-    K_kernel=sf2*(1+matern_exp) % arma::exp(-matern_exp);
+    arma::mat mx=std::sqrt(3.0)*rx/bw;
+    arma::mat mtx=std::sqrt(3.0)*rtx/bw;
+    Kxx=sf2*(1.0+mx) % arma::exp(-mx);
+    Ktx=sf2*(1.0+mtx) % arma::exp(-mtx);
   }else if(KERNEL=="Matern5"){
-    arma::mat matern_exp=std::sqrt(5)*dist_/bw;
-    K_kernel=sf2*(1+matern_exp+5*sq_dist_/(3*bw2)) % arma::exp(-matern_exp);
+    arma::mat mx=std::sqrt(5.0)*rx/bw;
+    arma::mat mtx=std::sqrt(5.0)*rtx/bw;
+    Kxx=sf2*(1.0+mx+5.0*dsqx/(3.0*bw2)) % arma::exp(-mx);
+    Ktx=sf2*(1.0+mtx+5.0*dsqtx/(3.0*bw2)) % arma::exp(-mtx);
+  }else{
+    Rcpp::stop("Unknown KERNEL:"+ KERNEL);
   }
   
-  arma::mat K=arma::kron(B, K_kernel).eval().submat(obs_idx,obs_idx);
+  arma::mat Kf=arma::kron(B, Kxx).eval().submat(obs_idx,obs_idx);
   arma::vec diag_noise=arma::kron(arma::square(sigma_n.elem(noise_diag)), arma::ones(N));
-  K.diag() += diag_noise.elem(obs_idx) + 1e-6;
+  Kf.diag() += diag_noise.elem(obs_idx) + 1e-6;
   if(FIT_DONOR){
-    K += std::pow(sigma_d,2)*cov_donor;
+    Kf += std::pow(sigma_d,2)*cov_donor;
   }
   
-  arma::mat U=arma::chol(K);
+  arma::mat U=arma::chol(Kf);
   arma::vec alpha=arma::solve(arma::trimatu(U), arma::solve(arma::trimatl(U.t()), y_));
   
+  //evaluate kron(B, Ktx) vec(P^T \alpha) using vector identity => vec(Ktx * Alpha_mat * B^T)
+  int S=B.n_rows;
+  arma::vec alpha_full(N*S, arma::fill::zeros);
+  alpha_full.elem(obs_idx)=alpha;
+  arma::mat Alpha_mat(alpha_full.memptr(), N, S, false, true);
+  arma::mat Y_pred_mat=Ktx*Alpha_mat*B.t(); // MxS matrix
   
+  // add the donor-specific shift terms to y_pred
+  if(FIT_DONOR){
+    double sd2=std::pow(sigma_d, 2);
+    arma::vec donor_sums(n_donors, arma::fill::zeros);
+    for(arma::uword i=0; i < alpha.n_elem; ++i){
+      donor_sums(obs_donor(i)) += alpha(i);
+    }
+    // Add sd2*donor_sum to all M rows of each sample s
+    for(arma::uword s=0; s < S; s++){
+      Y_pred_mat.col(s) += sd2*donor_sums(sample_donor(s));
+    }
+  }
   
-  
+  arma::vec y_pred=arma::vectorise(Y_pred_mat);
+  return y_pred;
+  // return(Rcpp::NumericVector(y_pred.begin(),y_pred.end()));
 }
   
 // [[Rcpp::export]]
 List ARGO_contrast_test(
     const arma::vec& par, 
     const arma::vec& contrast_vec,
-    const arma::mat& dist_,
-    const arma::mat& sq_dist_,
+    const arma::mat& dist_x,
+    const arma::mat& sq_dist_x,
+    const arma::mat& dist_tx,
+    const arma::mat& sq_dist_tx,
     const arma::vec& y_,
     const arma::mat& cc,
     const arma::mat& B,
@@ -83,39 +116,49 @@ List ARGO_contrast_test(
   double sf2=std::pow(sigma_f,2);
   double bw2=std::pow(bw, 2);
   
-  arma::mat K_kernel;
+  arma::mat Kxx, Ktx;
   if (KERNEL=="RBF"){
-    K_kernel=sf2*arma::exp(-0.5*sq_dist_ / bw2);
+    Kxx=sf2*arma::exp(-0.5*sq_dist_x / bw2);
+    Ktx=sf2*arma::exp(-0.5*sq_dist_tx / bw2);
   } else if(KERNEL=="Matern3"){
-    arma::mat matern_exp=std::sqrt(3)*dist_/bw;
-    K_kernel=sf2*(1+matern_exp) % arma::exp(-matern_exp);
+    arma::mat mx=std::sqrt(3.0)*dist_x/bw;
+    arma::mat mtx=std::sqrt(3.0)*dist_tx/bw;
+    Kxx=sf2*(1+mx) % arma::exp(-mx);
+    Ktx=sf2*(1+mtx) % arma::exp(-mtx);
   }else if(KERNEL=="Matern5"){
-    arma::mat matern_exp=std::sqrt(5)*dist_/bw;
-    K_kernel=sf2*(1+matern_exp+5*sq_dist_/(3*bw2)) % arma::exp(-matern_exp);
+    arma::mat mx=std::sqrt(5.0)*dist_x/bw;
+    arma::mat mtx=std::sqrt(5.0)*dist_tx/bw;
+    Kxx=sf2*(1.0+mx+5.0*sq_dist_x/(3.0*bw2)) % arma::exp(-mx);
+    Ktx=sf2*(1.0+mtx+5.0*sq_dist_tx/(3.0*bw2)) % arma::exp(-mtx);
+  }else{
+    Rcpp::stop("Unknown KERNEL:"+ KERNEL);
   }
   
-  arma::mat S22_H1=arma::kron(B, K_kernel).eval().submat(obs_idx,obs_idx);
+  arma::mat S22_H1=arma::kron(B, Kxx).eval().submat(obs_idx,obs_idx);
   arma::vec diag_noise=arma::kron(arma::square(sigma_n.elem(noise_diag)), arma::ones(N));
   S22_H1.diag() += diag_noise.elem(obs_idx) + 1e-6;
   if(FIT_DONOR){
     S22_H1 += std::pow(sigma_d,2)*cov_donor;
   }
-  
-  arma::vec w_c= W * contrast_vec;
-  arma::mat C = arma::kron(w_c.t(), K_kernel).eval().cols(obs_idx); 
   arma::mat S22_U=arma::chol(S22_H1);
   
-  arma::mat A_c = arma::solve(arma::trimatu(S22_U), arma::solve(arma::trimatl(S22_U.t()), C.t())).t();  
+  arma::vec w_c= W * contrast_vec;
+  arma::mat C = arma::kron(w_c.t(), Ktx).eval().cols(obs_idx); 
+  
+  
+  arma::mat A_c = arma::solve(arma::trimatu(S22_U), 
+                              arma::solve(arma::trimatl(S22_U.t()), 
+                                          C.t())).t();  
   
   arma::vec test_statistic= A_c * y_;
   arma::mat W_null=cc*W.t();
   arma::mat B_contrast=W_null.t()*W_null;
   
-  arma::mat S22_H0=S22_H1 - arma::kron((B - B_contrast), K_kernel).eval().submat(obs_idx, obs_idx);
+  arma::mat S22_H0=S22_H1 - arma::kron((B - B_contrast), Kxx).eval().submat(obs_idx, obs_idx);
   arma::mat cov_statistic=A_c * S22_H0 * A_c.t();
   
   return List::create(
-    _["test_statistic"]=test_statistic,
+    _["test_statistic"]=Rcpp::NumericVector(test_statistic.begin(), test_statistic.end()),
     _["cov_statistic"]=cov_statistic
   );
   

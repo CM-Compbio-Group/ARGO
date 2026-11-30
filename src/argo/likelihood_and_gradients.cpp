@@ -7,6 +7,8 @@ using namespace arma;
 // define a cache to store variables shared between the two functions
 struct ARGOcache{
   arma::vec last_par;
+  std::string last_fit_KERNEL;
+  bool last_fit_DONOR;
   
   arma::mat K_kernel;
   arma::mat K_obs;
@@ -29,7 +31,9 @@ void update_ARGO_cache(const arma::vec& par,
                        const std::string KERNEL,
                        const bool FIT_DONOR){
   
-  if(arma::approx_equal(par, cache.last_par, "absdiff", 0.0)){
+  if(arma::approx_equal(par, cache.last_par, "absdiff", 0.0)
+     && KERNEL==cache.last_fit_KERNEL 
+       && FIT_DONOR==cache.last_fit_DONOR){
     return;
   }
   
@@ -53,6 +57,8 @@ void update_ARGO_cache(const arma::vec& par,
   }else if(KERNEL=="Matern5"){
     arma::mat matern_exp=std::sqrt(5)*dist_/bw;
     cache.K_kernel=sf2*(1+matern_exp+5*sq_dist_/(3*bw2)) % arma::exp(-matern_exp);
+  }else{
+    Rcpp::stop("Unknown KERNEL:"+ KERNEL);
   }
   
   arma::mat K_full = arma::kron(B, cache.K_kernel);
@@ -140,6 +146,8 @@ Rcpp::NumericVector gradients(const arma::vec& par,
   }else if(KERNEL=="Matern5"){
     arma::mat matern_exp=std::sqrt(5)*dist_/bw;
     dKbw=sf2/(3*bw) * arma::exp(-matern_exp) % (5*sq_dist_ / bw2) % (1+matern_exp);
+  }else{
+    Rcpp::stop("Unknown KERNEL:"+ KERNEL);
   }
   
  

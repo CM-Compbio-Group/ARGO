@@ -1,11 +1,12 @@
 ## return posterior predictive plots for the genes given the parameter fits
-get_posterior_predictive <- function(feature, argo_env){
+get_posterior_predictive <- function(feature, params, argo_env){
   argo_env$.feature <- feature
   
   with(argo_env, {
     # browser()
     feature_vec <- counts[, .feature]
-    params <- kernel_params[.feature, ]
+    # params <- exp(kernel_params[.feature, ])
+    params=exp(params)
     bw = params[1]
     sigma_f = params[2]
     sigma_d = ifelse(FIT_DONOR, params[3], 0)
@@ -43,7 +44,9 @@ get_posterior_predictive <- function(feature, argo_env){
     }
     
     Kf <- kronecker(B, Kxx) + kronecker(Sigma, diag(N)) 
-    Kf <- projection %*% tcrossprod(Kf, projection) + sigma_d^2*cov_donor
+    Kf <- projection %*% tcrossprod(Kf, projection) + 
+      sigma_d^2*cov_donor + 
+      1e-6*diag(length(feature_vec))
     U_f <- chol(Kf)
     Kf_inv <- chol2inv(U_f)
     
@@ -53,11 +56,13 @@ get_posterior_predictive <- function(feature, argo_env){
     ## if we want donor-specific shifted curves for each mouse
     if(FIT_DONOR){
       donor_levels <- levels(metadata$donor_id)
-      test_donors <- rep(metadata %>% distinct(donor_id) %>% pull(), each=M)
+      test_donors <- rep(metadata %>% distinct(sample_id, donor_id) %>%
+                    pull(donor_id), each=M)
       Z_test <- model.matrix(~0 + factor(test_donors, levels = donor_levels))
       Z_obs <- model.matrix(~0 + metadata$donor_id)
       cov_donor_star <- tcrossprod(Z_test, Z_obs)
-      Ktx_obs <- tcrossprod(kronecker(B, Ktx) , projection) + sigma_d^2*cov_donor_star
+      Ktx_obs <- tcrossprod(kronecker(B, Ktx) , projection) + 
+                sigma_d^2*cov_donor_star
     }else{
       Ktx_obs <- tcrossprod(kronecker(B, Ktx) , projection)
     }
@@ -68,3 +73,4 @@ get_posterior_predictive <- function(feature, argo_env){
     return(y_pred) # return posterior predictive counts
   })
 }
+

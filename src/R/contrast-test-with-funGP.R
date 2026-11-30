@@ -1,13 +1,13 @@
 ## compute the distribution of the test statistic under null hypothesis 
 ## for the given contrast vector. return analytical p-value and (index of) max deviation
 
-contrast_test_with_funGP <- function(feature, argo_env){
-  argo_env$.feature <- feature
+contrast_test_with_funGP <- function(params,argo_env){
+  # argo_env$.feature <- feature
   with(argo_env, {
     ## derive the design matrix given the contrast vector 
     cc <- generate_cc_matrix(CONTRAST_VECTOR)
-    params <- kernel_params[.feature, ]
-    feature_vec <- counts[, .feature]
+    # params <- kernel_params[.feature, ]
+    # feature_vec <- counts[, .feature]
     
     ## unload the GP parameters
     bw = exp(params[1])

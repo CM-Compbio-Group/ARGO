@@ -1,7 +1,7 @@
-plot_posterior <- function(y_pred,feature, argo_env){
-  argo_env$.feature <- feature
+plot_posterior <- function(feature,y_pred, argo_env){
+  argo_env$.feature<-feature
   with(argo_env, {
-    feature_vec <- counts[, .feature]
+    # feature_vec <- counts[, .feature]
   ##--------------------------------------------------
   ##plot the data
   ##--------------------------------------------------

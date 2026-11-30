@@ -144,12 +144,12 @@ argo_prepare_data <- function(counts, metadata, N_BINS=30L, coord_axis=c('pseudo
     projection_matrix[i, matched_indices[i]] <- 1
   }
   print(dim(projection_matrix))
-  obs_idx <- max.col(projection_matrix, ties.method='first')-1L
+  obs_idx <- max.col(projection_matrix, ties.method='first')
   #=========================================
   ## prepare the coregionalization matrix
   #=========================================
   slide_df <- bin_meta %>% 
-    distinct(across(all_of(c('sample_id', intercept_column, covar))))
+    distinct(across(all_of(c('sample_id', intercept_column, covar)))) 
   
   W <- model.matrix(~0 + slide_df[[covar]])
   B <- tcrossprod(W) 
@@ -168,17 +168,21 @@ argo_prepare_data <- function(counts, metadata, N_BINS=30L, coord_axis=c('pseudo
   #============================================================
   # normalize and center the counts data
   #============================================================
-  bin_cts <- scale(t(DESeq2::varianceStabilizingTransformation(t(bin_cts))), 
-                   center = T, scale = T)
+  suppressWarnings({bin_cts <- scale(t(DESeq2::varianceStabilizingTransformation(t(bin_cts))), 
+                   center = T, scale = T)})
   #============================================================
   ## prepare distance matrices for computing covariance kernels
   #============================================================
-  coords=bin_meta %>% select(all_of(paste0('coord_',
-                                           1:length(coord_axis)))) %>%
+  coords=bin_meta %>% 
+    arrange(bin) %>%
+    select(bin, all_of(paste0('coord_',
+           seq_along(coord_axis)))) %>%
     distinct() %>% 
+    select(-bin) %>%
     as.matrix()
   
-  r_x <- as.matrix(dist(coords));  dsqx <- r_x^2 # pairwise distances for fitting covariance kernel
+  r_x <- as.matrix(dist(coords));  
+  dsqx <- r_x^2 # pairwise distances for fitting covariance kernel
   
   #============================================================
   ## return class object with all variables of interest
