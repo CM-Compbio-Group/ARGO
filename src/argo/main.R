@@ -1,6 +1,5 @@
 source('src/argo/00-load-packages.R')
-source('src/argo/argo_prepare_data.R')
-library(bench)
+
 Rcpp::sourceCpp('src/argo/likelihood_and_gradients.cpp')
 Rcpp::sourceCpp('src/argo/contrast_test.cpp')
 

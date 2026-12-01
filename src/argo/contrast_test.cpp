@@ -8,17 +8,17 @@ using namespace arma;
 arma::vec ARGO_gp_posterior(
     const arma::vec& par, 
     const int N,
-    const arma::mat& rx,
-    const arma::mat& dsqx,
-    const arma::mat& rtx,
-    const arma::mat& dsqtx,
+    const arma::mat& dist_x,
+    const arma::mat& sq_dist_x,
+    const arma::mat& dist_tx,
+    const arma::mat& sq_dist_tx,
     const arma::vec& y_,
     const arma::mat& B,
     const arma::mat& cov_donor,
     const arma::uvec& noise_diag,
     const arma::uvec& obs_idx,
     const std::string KERNEL,
-    const bool FIT_DONOR,
+    const bool FIT_RANDOM_INTERCEPT,
     const int n_donors,
     const arma::vec& obs_donor,
     const arma::vec& sample_donor
@@ -27,7 +27,7 @@ arma::vec ARGO_gp_posterior(
   int p=par.n_elem; //no. of parameters
   double bw=std::exp(par(0));
   double sigma_f=std::exp(par(1));
-  double sigma_d=FIT_DONOR ? std::exp(par(2)): 0;
+  double sigma_d=FIT_RANDOM_INTERCEPT ? std::exp(par(2)): 0;
   arma::vec sigma_n=arma::exp(par.subvec(3,p-1));
   
   double sf2=std::pow(sigma_f,2);
@@ -35,18 +35,18 @@ arma::vec ARGO_gp_posterior(
   
   arma::mat Kxx, Ktx;
   if (KERNEL=="RBF"){
-    Kxx=sf2*arma::exp(-0.5*dsqx / bw2);
-    Ktx=sf2*arma::exp(-0.5*dsqtx/bw2);
+    Kxx=sf2*arma::exp(-0.5*sq_dist_x / bw2);
+    Ktx=sf2*arma::exp(-0.5*sq_dist_tx/bw2);
   } else if(KERNEL=="Matern3"){
-    arma::mat mx=std::sqrt(3.0)*rx/bw;
-    arma::mat mtx=std::sqrt(3.0)*rtx/bw;
+    arma::mat mx=std::sqrt(3.0)*dist_x/bw;
+    arma::mat mtx=std::sqrt(3.0)*dist_tx/bw;
     Kxx=sf2*(1.0+mx) % arma::exp(-mx);
     Ktx=sf2*(1.0+mtx) % arma::exp(-mtx);
   }else if(KERNEL=="Matern5"){
-    arma::mat mx=std::sqrt(5.0)*rx/bw;
-    arma::mat mtx=std::sqrt(5.0)*rtx/bw;
-    Kxx=sf2*(1.0+mx+5.0*dsqx/(3.0*bw2)) % arma::exp(-mx);
-    Ktx=sf2*(1.0+mtx+5.0*dsqtx/(3.0*bw2)) % arma::exp(-mtx);
+    arma::mat mx=std::sqrt(5.0)*dist_x/bw;
+    arma::mat mtx=std::sqrt(5.0)*dist_tx/bw;
+    Kxx=sf2*(1.0+mx+5.0*sq_dist_x/(3.0*bw2)) % arma::exp(-mx);
+    Ktx=sf2*(1.0+mtx+5.0*sq_dist_tx/(3.0*bw2)) % arma::exp(-mtx);
   }else{
     Rcpp::stop("Unknown KERNEL:"+ KERNEL);
   }
@@ -54,7 +54,7 @@ arma::vec ARGO_gp_posterior(
   arma::mat Kf=arma::kron(B, Kxx).eval().submat(obs_idx,obs_idx);
   arma::vec diag_noise=arma::kron(arma::square(sigma_n.elem(noise_diag)), arma::ones(N));
   Kf.diag() += diag_noise.elem(obs_idx) + 1e-6;
-  if(FIT_DONOR){
+  if(FIT_RANDOM_INTERCEPT){
     Kf += std::pow(sigma_d,2)*cov_donor;
   }
   
@@ -69,7 +69,7 @@ arma::vec ARGO_gp_posterior(
   arma::mat Y_pred_mat=Ktx*Alpha_mat*B.t(); // MxS matrix
   
   // add the donor-specific shift terms to y_pred
-  if(FIT_DONOR){
+  if(FIT_RANDOM_INTERCEPT){
     double sd2=std::pow(sigma_d, 2);
     arma::vec donor_sums(n_donors, arma::fill::zeros);
     for(arma::uword i=0; i < alpha.n_elem; ++i){
@@ -103,14 +103,14 @@ List ARGO_contrast_test(
     const arma::uvec& obs_idx,
     const int N,
     const std::string KERNEL,
-    const bool FIT_DONOR
+    const bool FIT_RANDOM_INTERCEPT
 ){
   // Rcpp implementation for computing the test statistic for given contrast vector
   
   int p=par.n_elem; //no. of parameters
   double bw=std::exp(par(0));
   double sigma_f=std::exp(par(1));
-  double sigma_d=FIT_DONOR ? std::exp(par(2)): 0;
+  double sigma_d=FIT_RANDOM_INTERCEPT ? std::exp(par(2)): 0;
   arma::vec sigma_n=arma::exp(par.subvec(3,p-1));
   
   double sf2=std::pow(sigma_f,2);
@@ -137,7 +137,7 @@ List ARGO_contrast_test(
   arma::mat S22_H1=arma::kron(B, Kxx).eval().submat(obs_idx,obs_idx);
   arma::vec diag_noise=arma::kron(arma::square(sigma_n.elem(noise_diag)), arma::ones(N));
   S22_H1.diag() += diag_noise.elem(obs_idx) + 1e-6;
-  if(FIT_DONOR){
+  if(FIT_RANDOM_INTERCEPT){
     S22_H1 += std::pow(sigma_d,2)*cov_donor;
   }
   arma::mat S22_U=arma::chol(S22_H1);
@@ -215,9 +215,9 @@ arma::vec KLT_conf_band_scheffe(const arma::mat& cov_statistic,
 }
 
 // [[Rcpp::export]]
-arma::vec KLT_conf_band_mc(const arma::mat& cov_statistic, 
-                           double var_explained=0.99,
+Rcpp::NumericVector KLT_conf_band_mc(const arma::mat& cov_statistic, 
                            double conf_level=0.99,
+                           double var_explained=0.99,
                            int n_samples=1e4){
   
   //replace U*sqrt(\lambda) operation with element-wise multiplication of two
@@ -247,9 +247,8 @@ arma::vec KLT_conf_band_mc(const arma::mat& cov_statistic,
   
   arma::vec P={conf_level};
   double c_alpha=arma::as_scalar(arma::quantile(sup_stats, P)); // level 1-\alpha quantile
-  
   arma::vec band=c_alpha * sd_pointwise;
-  return band;
+  return Rcpp::NumericVector(band.begin(), band.end());
 }
 
 

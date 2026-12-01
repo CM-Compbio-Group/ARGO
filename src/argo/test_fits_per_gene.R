@@ -1,5 +1,5 @@
-system.time({
-  feature <- 'Ctps1'
+profvis({
+  feature <- 'C4b'
   argo_env$feature_vec <- argo_env$counts[, feature] # extract counts data for this feature
   argo_env$KERNEL<-'RBF'
   argo_env$FIT_DONOR<-T

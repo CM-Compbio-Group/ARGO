@@ -1,7 +1,7 @@
 plot_posterior <- function(feature,y_pred, argo_env){
   argo_env$.feature<-feature
   with(argo_env, {
-    # feature_vec <- counts[, .feature]
+    feature_vec <- counts[, .feature]
   ##--------------------------------------------------
   ##plot the data
   ##--------------------------------------------------
@@ -23,10 +23,6 @@ plot_posterior <- function(feature,y_pred, argo_env){
   ## filter to only time points of interest
   ## subsetting after i have the posterior fits
   plot_meta <- bind_cols(metadata, feature = feature_vec)
-  
-  # gp_df <- filter(gp_df, condition %in% c('24wk', '90wk'))
-  # plot_meta <- filter(plot_meta, condition %in% c('24wk', '90wk'))
-  
   
   # 2. Compute the mean trajectory across slides within each condition group
   gp_mean_df <- gp_df %>%

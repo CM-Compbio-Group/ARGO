@@ -144,7 +144,7 @@ argo_prepare_data <- function(counts, metadata, N_BINS=30L, coord_axis=c('pseudo
     projection_matrix[i, matched_indices[i]] <- 1
   }
   print(dim(projection_matrix))
-  obs_idx <- max.col(projection_matrix, ties.method='first')
+  obs_idx <- max.col(projection_matrix, ties.method='first')-1L
   #=========================================
   ## prepare the coregionalization matrix
   #=========================================
@@ -194,13 +194,17 @@ argo_prepare_data <- function(counts, metadata, N_BINS=30L, coord_axis=c('pseudo
     r_x=r_x,
     dsqx=dsqx,
     N=N_BINS,
-    projection=projection_matrix,
     W=W,
     B=B,
     cov_donor=cov_donor,
-    noise_diag=noise_diag,
+    noise_diag=noise_diag-1L,
     noise_groups=noise_groups,
-    obs_idx=obs_idx
+    obs_idx=obs_idx,
+    n_donors = length(levels(bin_meta$donor_id)),
+    obs_donor=as.integer(factor(bin_meta$donor_id))-1L,
+    sample_donor=bin_meta %>% 
+      dplyr::distinct(sample_id,donor_id) %>%
+      pull(donor_id) %>% as.integer()-1L
   ), class = 'ARGO')
 
   return(argo_env)
