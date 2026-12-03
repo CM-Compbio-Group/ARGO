@@ -114,7 +114,7 @@ argo_prepare_data <- function(counts, metadata, N_BINS=30L,
   #=============================
   # prepare bin level metadata
   #=============================
-  bin_meta <- metadata %>% select(-c(cell_id, domain_annotation, cell_type, pseudotime)) %>% 
+  bin_meta <- metadata %>% select(-c(cell_id, domain_annotation, cell_type, coord_axis)) %>% 
     distinct() %>% arrange(grid_key)
   stopifnot('binned counts does not match with metadata' = all(rownames(bin_cts) 
                                                          == bin_meta$grid_key))

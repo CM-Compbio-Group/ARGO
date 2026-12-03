@@ -44,7 +44,7 @@ metadata <-  ad$obs %>%
                    sample_id = batch,
                    cell_type=clust_annot,
                    domain_annotation=tissue,
-                   pseudotime = binned_isodepth)  %>% 
+                   coord1d = binned_isodepth)  %>% 
            mutate(condition = factor(condition, levels = c('4wk', '24wk', '90wk')),
              sample_id=paste0('sample_',sample_id),
              donor_id = factor(donor_id, levels = gtools::mixedsort(unique(donor_id))),
@@ -59,7 +59,7 @@ annotations
 ```{r view metadata, cache=TRUE}
 head(metadata)
 
-ggplot(metadata, aes(x = factor(domain_annotation), y = pseudotime, fill = domain_annotation)) +
+ggplot(metadata, aes(x = factor(domain_annotation), y = coord1d, fill = domain_annotation)) +
   geom_boxplot(outlier.shape = NA) +
   scale_fill_brewer(palette = "Set2") + # Custom color palette
   theme_classic() +
@@ -98,10 +98,13 @@ by adding them directly to the *argo_env* object. This includes:
         test to run with ARGO.
 * ALPHA: double, confidence level requested to build the confidence bands for each feature.
 
+The contrast vector we use for this analylsis is (0, -1, 1), which translates to the 
+test $0*u_{4wk}(x) + (-1)* u_{24wk}(x) + (1)* u_{90wk}(x) = 0 \forall x$, thereby testing 
+for differential expression between the aged versus adult mouse brain.
 
 ```{r prepare argo env, cache=T}
-argo_env <- argo_prepare_data(counts, metadata, N_BINS = 30L, 
-                              coord_axis = 'pseudotime', covar = 'condition', 
+argo_env <- argo_prepare_data(counts, metadata, N_BINS = 25L, 
+                              coord_axis = 'coord1d', covar = 'condition', 
                               intercept_column = 'donor_id')
 
 argo_env$KERNEL <- 'RBF' # one of 'RBF' ,'Matern3' or 'Matern5'
