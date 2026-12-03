@@ -1,5 +1,8 @@
 .PHONY: all setup simulate analyze plot clean
 
+
+all: setup simulate analyze plot
+
 # set up computational environment 
 setup: .setup_complete
 
@@ -8,7 +11,6 @@ setup: .setup_complete
 	Rscript -e "renv::restore(prompt=FALSE)"
 	touch .setup_complete
 
-all: simulate analyze plot
 
 simulate: .simulation_complete
 

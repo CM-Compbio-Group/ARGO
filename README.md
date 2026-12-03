@@ -40,37 +40,24 @@ The necessary computational environment can be created by running `make setup` a
 The repository structure is captured by this tree:
 
 ```text
-.  
-├── data     
-│   ├── raw     
-│   ├── sheets     
-│   └── temp     
-├── figs     
-├── output    
-│   ├── enrichr     
-│   │   ├── diffx     
-│   │   └── pam_shape_cluster     
-│   └── simulations     
-├── references    
-├── renv    
-├── src     
-│   ├── argo     
-│   ├── benchmark     
-│   ├── plotting     
-│   ├── preprocessing     
-│   ├── R    
-│   └── tools    
-└── testing     
-    ├── data    
-    │   ├── raw    
-    │   └── temp    
-    ├── figs    
-    ├── output    
-    │   └── PANCREAS    
-    └── src    
-        ├── R    
-        ├── scripts     
-        └── tests
+.
+├── data
+│   ├── processed
+│   ├── raw
+│   ├── sheets
+│   └── temp
+├── figs
+├── output
+├── references
+├── renv
+│   ├── library
+│   └── staging
+└── src
+    ├── argo
+    ├── MERFISH_genes_cache
+    ├── MERFISH_genes_files
+    ├── processing
+    └── tests
 
 ```
 
