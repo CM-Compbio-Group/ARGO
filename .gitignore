@@ -2,18 +2,24 @@
 *.pdf
 *.png
 
+# ignore all data files
+*.h5ad
+*.rds
+*.rdata
+
+# ignore all output csv/excel files
+*.csv
+*.xlsx
+
 # ignore these directories
-data/
-references/
 .venv/
 __pycache__/
-figs/
 
-output/
-testing/output/
-testing/data/temp/
+# ignore rmd cache
+src/MERFISH_genes_files/
+src/MERFISH_genes_cache/
 
-
+*.Rproj
 .Rhistory
 .Rproj.user
 

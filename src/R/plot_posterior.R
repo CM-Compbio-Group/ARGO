@@ -42,7 +42,7 @@ plot_posterior <- function(feature,y_pred, argo_env){
     ) 
   
   ## posterior fits for each donor
-  if(FIT_DONOR){
+  if(FIT_RANDOM_INTERCEPT){
     p <- p + geom_line(
       data = gp_df,
       aes(x = coord_x, y = y_gp, color = donor, group = slide),

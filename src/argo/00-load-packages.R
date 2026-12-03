@@ -16,14 +16,13 @@ suppressMessages({
   library(RColorBrewer)
   library(pheatmap)
   
-  Rcpp::sourceCpp('src/argo/likelihood_and_gradients.cpp')
-  Rcpp::sourceCpp('src/argo/contrast_test.cpp')
+  Rcpp::sourceCpp(here::here('src/argo/likelihood_and_gradients.cpp'))
+  Rcpp::sourceCpp(here::here('src/argo/contrast_test.cpp'))
   
-  source('src/argo/fit_ARGO.R')
-  source('src/R/argo_prepare_data.R')
-  source('src/R/r_wrappers.R')
-  source('src/R/generate_cc_matrix.R')
-  source('src/R/plot_posterior.R')
-  source('src/R/plot_conf_bands.R')
+  source(here::here('src/R/prepare_data.R'))
+  source(here::here('src/R/r_wrappers.R'))
+  source(here::here('src/R/generate_cc_matrix.R'))
+  source(here::here('src/R/plot_posterior.R'))
+  source(here::here('src/R/plot_conf_bands.R'))
   
 })

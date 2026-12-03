@@ -8,7 +8,7 @@ using namespace arma;
 struct ARGOcache{
   arma::vec last_par;
   std::string last_fit_KERNEL;
-  bool last_fit_DONOR;
+  bool last_fit_INTERCEPT;
   
   arma::mat K_kernel;
   arma::mat K_obs;
@@ -29,11 +29,11 @@ void update_ARGO_cache(const arma::vec& par,
                        const arma::uvec& obs_idx,
                        const int N,
                        const std::string KERNEL,
-                       const bool FIT_DONOR){
+                       const bool FIT_RANDOM_INTERCEPT){
   
   if(arma::approx_equal(par, cache.last_par, "absdiff", 0.0)
      && KERNEL==cache.last_fit_KERNEL 
-       && FIT_DONOR==cache.last_fit_DONOR){
+       && FIT_RANDOM_INTERCEPT==cache.last_fit_INTERCEPT){
     return;
   }
   
@@ -42,7 +42,7 @@ void update_ARGO_cache(const arma::vec& par,
   int p=par.n_elem; //no. of parameters
   double bw=std::exp(par(0));
   double sigma_f=std::exp(par(1));
-  double sigma_d=FIT_DONOR ? std::exp(par(2)): 0;
+  double sigma_d=FIT_RANDOM_INTERCEPT ? std::exp(par(2)): 0;
   arma::vec sigma_n=arma::exp(par.subvec(3,p-1));
   
   double sf2=std::pow(sigma_f,2);
@@ -66,7 +66,7 @@ void update_ARGO_cache(const arma::vec& par,
   arma::vec diag_noise=arma::kron(arma::square(sigma_n.elem(noise_diag)), arma::ones(N));
   arma::mat K = cache.K_obs;
   K.diag() += diag_noise.elem(obs_idx) + 1e-6;
-  if(FIT_DONOR){
+  if(FIT_RANDOM_INTERCEPT){
     K += std::pow(sigma_d,2)*cov_donor;
   }
   
@@ -89,10 +89,10 @@ double nll(const arma::vec& par,
            const int N,
            const double LAMBDA,
            const std::string KERNEL,
-           const bool FIT_DONOR
+           const bool FIT_RANDOM_INTERCEPT
            ){
   
-  update_ARGO_cache(par,dist_,sq_dist_,y_,B,cov_donor,noise_diag,obs_idx,N,KERNEL,FIT_DONOR);
+  update_ARGO_cache(par,dist_,sq_dist_,y_,B,cov_donor,noise_diag,obs_idx,N,KERNEL,FIT_RANDOM_INTERCEPT);
   
   int p=par.n_elem; 
   int n_obs=y_.n_elem;
@@ -120,9 +120,9 @@ Rcpp::NumericVector gradients(const arma::vec& par,
                     const int N,
                     const double LAMBDA,
                     const std::string KERNEL,
-                    const bool FIT_DONOR){
+                    const bool FIT_RANDOM_INTERCEPT){
   
-  update_ARGO_cache(par,dist_,sq_dist_,y_,B,cov_donor,noise_diag,obs_idx,N,KERNEL,FIT_DONOR);
+  update_ARGO_cache(par,dist_,sq_dist_,y_,B,cov_donor,noise_diag,obs_idx,N,KERNEL,FIT_RANDOM_INTERCEPT);
   
   int p=par.n_elem;
   int n_obs=y_.n_elem;
@@ -130,7 +130,7 @@ Rcpp::NumericVector gradients(const arma::vec& par,
   
   double bw=std::exp(par(0));
   double sigma_f=std::exp(par(1));
-  double sigma_d=FIT_DONOR? std::exp(par(2)) : 0;
+  double sigma_d=FIT_RANDOM_INTERCEPT? std::exp(par(2)) : 0;
   arma::vec sigma_n=arma::exp(par.subvec(3,p-1));
   
   double bw2=std::pow(bw, 2);
@@ -160,7 +160,7 @@ Rcpp::NumericVector gradients(const arma::vec& par,
   gradients(1)= -1/sigma_f * arma::accu(P % cache.K_obs); // no need to transpose since K_obs is symmetric
   
   
-  gradients(2)=FIT_DONOR ? (-sigma_d*arma::accu(P % cov_donor)) : 0;
+  gradients(2)=FIT_RANDOM_INTERCEPT ? (-sigma_d*arma::accu(P % cov_donor)) : 0;
   
   int n_full=B.n_rows*N;
   arma::vec diag_P_full(n_full, arma::fill::zeros);

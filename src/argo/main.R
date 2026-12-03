@@ -73,6 +73,17 @@ sample_donor <- argo_env$metadata %>%
 sample_donor <- sample_donor -1L
 n_donors=length(levels(argo_env$metadata$donor_id))
 
+res <- argo_res[['Olig2']]
+bench::mark(
+  pval_cpp <- compute_analytic_pval(
+    cov_statistic = res$cov_statistic,
+    test_statistic = res$test_statistic
+  ),
+  pval_r <- compute_analytical_pvalue(
+    sigma_statistic = res$cov_statistic,
+    stat = res$test_statistic
+    ), min_iterations = 200
+)
 
 bench::mark(
   argo_res_cpp <- ARGO_contrast_test(par = param,

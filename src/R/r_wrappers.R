@@ -19,8 +19,8 @@ fit_gp_param <- function(FEATURE,
                      ){
   
   if(!exists(".cpp_loaded", envir=.GlobalEnv)){
-    Rcpp::sourceCpp('src/argo/likelihood_and_gradients.cpp')
-    Rcpp::sourceCpp('src/argo/contrast_test.cpp')
+    Rcpp::sourceCpp(here::here('src/argo/likelihood_and_gradients.cpp'))
+    Rcpp::sourceCpp(here::here('src/argo/contrast_test.cpp'))
     assign(".cpp_loaded", TRUE, envir=.GlobalEnv)
   }
   if(!(is.character(FEATURE))){
@@ -77,8 +77,8 @@ fit_gp_param <- function(FEATURE,
                         lower = c(min_log_bw, rep(-3, 2 + max(argo_env$noise_diag))),
                         upper = c(max_log_bw,  rep(3, 2 + max(argo_env$noise_diag))),
                         control = list(maxit = 1000, 
-                                       trace = 0,
-                                       factr=1e10
+                                       trace = 0
+                                       # factr=1e10
                         )
     );
     list(par=res$par, nll=res$value, conv=res$convergence, ok=TRUE)
@@ -100,12 +100,14 @@ fit_gp_param <- function(FEATURE,
 #' @param ccmat design matrix for null hypothesis
 #' @param argo_env list of variables for fitting generative model
 #' 
+#' @returns list with ARGO test statistic and covariance matrix, level-ALPHA conf 
+#'          band and neglogp for the specified contrast test
 run_contrast_test <- function(FEATURE,
                               kernel_params,
                               ccmat,
                               argo_env){
   if(!exists(".cpp_loaded", envir=.GlobalEnv)){
-    Rcpp::sourceCpp('src/argo/contrast_test.cpp')
+    Rcpp::sourceCpp(here::here('src/argo/contrast_test.cpp'))
     assign(".cpp_loaded", TRUE, envir=.GlobalEnv)
   }
   if(!(is.character(FEATURE))){
@@ -122,6 +124,12 @@ run_contrast_test <- function(FEATURE,
   }
   if(!(sum(argo_env$CONTRAST_VEC)==0)){
     stop('Value Error: contrast vector should sum to zero')
+  }
+  if(!(is.numeric(argo_env$ALPHA))){
+    stop('Type Error: ALPHA must be double')
+  }
+  if(!(0 < argo_env$ALPHA && argo_env$ALPHA < 1)){
+    stop("Value Error: ALPHA must be between zero and one")
   }
   tryCatch({
     res <- ARGO_contrast_test(par=kernel_params[FEATURE, ], 
@@ -140,57 +148,109 @@ run_contrast_test <- function(FEATURE,
                               N=argo_env$N,
                               KERNEL=argo_env$KERNEL, 
                               FIT_RANDOM_INTERCEPT=argo_env$FIT_RANDOM_INTERCEPT);
-    list(res=res, ok=TRUE)
+    
+    res$band <- KLT_conf_band_mc(cov_statistic = res$cov_statistic, 
+                             conf_level=argo_env$ALPHA)
+    res$neglogp <- compute_analytic_pval(cov_statistic=res[['cov_statistic']],
+                                    test_statistic=res[['test_statistic']])
+    
+    c(res, "ok"=TRUE)
   }, error=function(e){
     list(res=list(NA_real_,NA_real_), ok=FALSE, 
          feature=FEATURE,err=conditionMessage(e))
   })
+  
 }
 
-#' given the fitted test statistic and covariance kernels, compute analytic p-value
-#' and confidence band for gene of interest
-analyze_statistics <- function(res){
-  if(any(is.na(match(c('test_statistic','cov_statistic'), names(res))))){
-    stop('Value Error: res must have both test statistic and covariance matrix')
-  }
-  if(!exists(".cpp_loaded", envir=.GlobalEnv)){
-    Rcpp::sourceCpp('src/argo/contrast_test.cpp')
-    assign(".cpp_loaded", TRUE, envir=.GlobalEnv)
-  }
-  tryCatch({
-    neglogp <- compute_analytic_pval(cov_statistic=res[['cov_statistic']],
-                                     test_statistic=res[['test_statistic']])
-    
-    conf_band <- KLT_conf_band_mc(cov_statistic = res$cov_statistic, 
-                                  conf_level=0.99)
-    list(neglogp=neglogp, CI_band=conf_band, ok=TRUE)
-  }, error=function(e){
-    list(neglogp=NA_real_, CI_band=NA_real_,ok=FALSE, 
-        err=conditionMessage(e))
-  }) 
+#' compute summary statistics based on the exceedence of test statistic outside
+#' the confidence bands for each gene. 
+summarize_argo_excursions <- function(obj){
+  s <- obj$test_statistic
+  b <- obj$band
+  
+  pos_roi <- which(s > b)  
+  neg_roi <- which(s < -b)
+  
+  raw_max_pos <- max(s)
+  raw_max_neg <- min(s)
+  
+  sig_pos_peak <- ifelse(any(pos_roi), max(s[pos_roi]), 0)
+  sig_neg_peak <- ifelse(any(neg_roi), abs(min(s[neg_roi])), 0)
+  
+  mean_sig_pos <- ifelse(any(pos_roi), mean(s[pos_roi]), 0)
+  mean_sig_neg <- ifelse(any(neg_roi), mean(s[neg_roi]), 0)
+  
+  net_sign <- ifelse(sig_pos_peak > sig_neg_peak, 1, -1)
+
+  pos_mass <- sum(s[pos_roi])
+  neg_mass <- abs(sum(s[neg_roi]))
+  
+  polarity <- max(pos_mass, neg_mass)/pmax(pos_mass + neg_mass, 1e-8)
+  
+  tibble(neglogp = obj$neglogp, 
+         raw_max_dev = ifelse(any(abs(s) > b), max(abs(s)), 0), 
+         max_pos_dev = ifelse(any(pos_roi), max(s[pos_roi]), max(s)),
+         max_neg_dev = ifelse(any(neg_roi), min(s[neg_roi]), min(s)),
+         pos_mass = pos_mass,
+         neg_mass = neg_mass,
+         n_pos_bins = length(pos_roi),
+         n_neg_bins = length(neg_roi),
+         net_sign = net_sign, 
+         directed_deviation = ifelse(net_sign > 0, max_pos_dev, max_neg_dev),
+         polarity = polarity
+    )
 }
+
+
+summary_statistics <- function(res){
+  stat <- res[['test_statistic']]
+  band <- res[['band']]
+  
+  ## find max deviation outside the conf bands
+  max_dev <- ifelse(any(abs(stat) > band), max(abs(stat)), 0)
+  ## compute directional stats 
+  poe_up <- mean(stat > band)
+  poe_dn <- mean(stat < -band)
+  
+  dx <- diff(argo_env$coords)
+  ## compute area relative to zero
+  exc_up <- (pmax(stat - band, 0) > 0)
+  stat_exc_up <- ifelse(exc_up > 0 ,stat, 0)
+  auec_up <- sum((stat_exc_up[-1] + stat_exc_up[-argo_env$N]) / 2 * dx) # auc with mean b/w adjacent points
+  
+  exc_dn <- pmax(-stat - band, 0) #flipping the curve
+  stat_exc_dn <- ifelse(exc_dn > 0, -stat, 0) # compute absolute area in negative direction
+  auec_dn <- sum((stat_exc_dn[-1] + stat_exc_dn[-argo_env$N]) / 2 * dx)
+  
+  return(c(
+    'neglogp'=res$neglogp,
+    'max_deviation' = max_dev,
+    'poe_up' = poe_up,
+    'poe_down' = poe_dn,
+    'auec_up' = auec_up,
+    'auec_down' = auec_dn))
+}
+
 
 #' visualize posterior fits and confidence bands for the specified feature
-visualize_fits <- function(FEATURE, KERNEL_PARAMS, TEST_STAT, CONF_BAND, argo_env){
+visualize_fits <- function(FEATURE, kernel_params, res, argo_env){
   if(!exists(".cpp_loaded", envir=.GlobalEnv)){
-    Rcpp::sourceCpp('src/argo/contrast_test.cpp')
+    Rcpp::sourceCpp(here::here('src/argo/contrast_test.cpp'))
     assign(".cpp_loaded", TRUE, envir=.GlobalEnv)
   }
   if(is.na(match(FEATURE, colnames(argo_env$counts)))){
     stop('Value Error: FEATURE must be in counts matrix')
   }
-  if(is.na(match(FEATURE, rownames(KERNEL_PARAMS)))){
+  if(is.na(match(FEATURE, rownames(kernel_params)))){
     stop('Value Error: FEATURE must have fitted kernel parameters')
   }
-  if(is.na(match(FEATURE, rownames(TEST_STAT)))){
-    stop('Value Error: FEATURE must have estimated test statistic')
+  if(is.na(match(FEATURE, names(res)))){
+    stop('Value Error: FEATURE must have testing results')
   }
-  if(is.na(match(FEATURE, rownames(CONF_BAND)))){
-    stop('Value Error: FEATURE must have estimated confidence band')
-  }
+  
   tryCatch({
     fit_posterior <- ARGO_gp_posterior(
-      par=KERNEL_PARAMS[FEATURE, ], 
+      par=kernel_params[FEATURE, ], 
       N=argo_env$N,
       dist_x=argo_env$r_x, 
       sq_dist_x=argo_env$dsqx,
@@ -209,11 +269,43 @@ visualize_fits <- function(FEATURE, KERNEL_PARAMS, TEST_STAT, CONF_BAND, argo_en
     )
     p1 <- plot_posterior(FEATURE,fit_posterior,argo_env)
     p2 <- plot_CI_bands(FEATURE, 
-                        TEST_STAT[FEATURE,],
-                        conf_band = CONF_BAND[FEATURE, ],
+                        res[[FEATURE]]$test_statistic,
+                        res[[FEATURE]]$band,
                         argo_env = argo_env)
-    list(posterior=p1, conf_band=p2)
+    list(posterior=p1, conf_band=p2,ok=TRUE)
   }, error=function(e){
     list(err=conditionMessage(e), ok=FALSE)
   })
+}
+
+compute_stat_binary <- function(res_argo){
+  
+  stat_binary <- lapply(res_argo, function(res) {
+    stat <- res[['test_statistic']];
+    band <- res[['band']];
+    case_when(
+      stat < -band ~ -1,
+      stat > band ~ 1,
+      TRUE ~ 0
+    )
+  })
+  
+  stat_binary <- do.call('rbind', stat_binary)
+  colnames(stat_binary) <- paste0('bin', 1:argo_env$N)
+  return(stat_binary)
+}
+
+compute_stat_continuous <- function(res_argo){
+  stat_lfc <- lapply(res_argo, function(res) {
+    stat <- res[['test_statistic']]; 
+    band <- res[['band']];
+    case_when(
+      abs(stat) > band ~ (stat - band),
+      TRUE ~ 0
+    )
+  })
+  
+  stat_lfc <- do.call('rbind', stat_lfc)
+  colnames(stat_lfc) <- paste0('bin', 1:argo_env$N)
+  return(stat_lfc)
 }

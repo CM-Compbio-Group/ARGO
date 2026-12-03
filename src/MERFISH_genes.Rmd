@@ -1,0 +1,248 @@
+---
+title: "Mouse brain aging data by MERFISH (Allen et al, 2023)"
+author: "Visweswaran Ravikumar"
+date: "2026-12-02"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = F)
+source(here::here("src/argo/00-load-packages.R"))
+```
+
+## Introduction
+
+Here, we apply ARGO to model the expression trends for 374 genes profiled using the 
+MERFISH technology across mouse brain cortical layers in 
+[Allen et al](https://www.sciencedirect.com/science/article/pii/S0092867422015239?via%3Dihub).
+We are here working with 25 brain slides from 12 donor mice spread across three age 
+groups (4wk, 24wk and 90wk). We have run Multi-GASTON on these 25 slides to jointly 
+learn an isodepth axis that aligns with the anatomical domains in the brain sections.
+Here, we model gene expression along this isodepth axis using gaussian processes, and
+demonstrate how to perform differential tests for the curves between the three age
+groups. We then rank the differential genes by their statistical significance,
+visualize their posterior fits, test statistics and confidence bands, and summarize
+overall trends in the data. 
+
+
+## Load data 
+
+We first load our anndata object from memory and extract the counts and metadata 
+for individual cells. We translate the column names for metadata because our script 
+to prepare the bin-level counts expects specific organization that we detail below.
+
+```{r read data, cache=F}
+ad <- anndata::read_h5ad(here::here('~/Desktop/objects/integrated_anndata.h5ad'),
+                         backed="r")
+counts <- as.matrix(ad$layers['counts'])
+metadata <-  ad$obs %>% 
+            rownames_to_column('cell_id') %>% 
+            as_tibble() %>% 
+            select(cell_id,  
+                   donor_id, 
+                   condition = age, 
+                   sample_id = batch,
+                   cell_type=clust_annot,
+                   domain_annotation=tissue,
+                   pseudotime = binned_isodepth)  %>% 
+           mutate(condition = factor(condition, levels = c('4wk', '24wk', '90wk')),
+             sample_id=paste0('sample_',sample_id),
+             donor_id = factor(donor_id, levels = gtools::mixedsort(unique(donor_id))),
+             sample_id=factor(sample_id,levels=gtools::mixedsort(unique(sample_id))))
+stopifnot('counts ordering does not match with metadata' = all(rownames(counts) == metadata$cell_id))
+```
+
+
+We take a quick loook at our metadata, and visualize trends in isodepth with tissue 
+annotations
+
+```{r view metadata, cache=TRUE}
+head(metadata)
+
+ggplot(metadata, aes(x = factor(domain_annotation), y = pseudotime, fill = domain_annotation)) +
+  geom_boxplot(outlier.shape = NA) +
+  scale_fill_brewer(palette = "Set2") + # Custom color palette
+  theme_classic() +
+  labs(x = "Tissue domain", y = "Isodepth") +
+  theme(
+    axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1, size=12),
+    axis.text.y = element_text(size = 12), 
+    axis.title = element_text(size=14)
+    ) + labs(fill = 'Tissue Annotation')
+
+```
+
+## Run pre-processing and set up hyperparameters
+
+We now pass the cell level counts and metadata objects, aggregate them into the desired
+number of bins along isodeptph, and get scaled, variance-stabilized counts data and
+associated metadata per bin. This function call also sets up a number of other variables
+we need for fitting our gaussian processes, such as the distance matrix between bins,
+the co-regionalization matrix based on the given sample information etc. For this purpose,
+we specify the following arguments:
+
+* N_BINS: number of bins to split the data into
+* coord_axis : columns names that describe the (multi-dimensional) position of bins.
+* covar : column names that identify the covariate whose effect we are trying to model
+* intercept_column: optional covariate that we want to model as random intercepts 
+
+*argo_prepare_data* returns an S3 object ***argo_env*** with all variables we need for the GP fitting
+and downstream analysis tasks. We further specify options for the generative model 
+by adding them directly to the *argo_env* object. This includes: 
+
+* KERNEL: string, what covariance kernel we want to use for our GP. Must be one of *RBF*, 
+        *Matern3* or *Matern5*
+* FIT_RANDOM_INTERCEPT: Boolean, whether to include a random-intercept term in the 
+        generative model
+* CONTRAST_VEC: Numeric Vector, length=no. of conditions in covar. Defines the contrast
+        test to run with ARGO.
+* ALPHA: double, confidence level requested to build the confidence bands for each feature.
+
+
+```{r prepare argo env, cache=T}
+argo_env <- argo_prepare_data(counts, metadata, N_BINS = 30L, 
+                              coord_axis = 'pseudotime', covar = 'condition', 
+                              intercept_column = 'donor_id')
+
+argo_env$KERNEL <- 'RBF' # one of 'RBF' ,'Matern3' or 'Matern5'
+argo_env$FIT_RANDOM_INTERCEPT <- TRUE #whether to include a donor-specific random intercept
+argo_env$CONTRAST_VEC <- c(0, -1, 1) # what contrast to fit to data
+argo_env$ALPHA <- 0.99 # level to build confidence bands
+```
+## Fit GP parameters
+
+We loop through our variable names and fit GP parameters for each in turn. We set up 
+a parallel backend so the genes can fitted simultaneously
+
+```{r, set up parallel backend,cache=TRUE}
+library(future)
+library(future.apply)
+n_workers=availableCores() - 4L
+plan(multisession, workers=n_workers)
+```
+
+```{r, fit GP params, cache=T}
+features_to_fit <- ad$var$gene_symbol # variables of interest
+
+system.time({
+  fits <- future_lapply(
+    features_to_fit, 
+    FUN = fit_gp_param,
+    argo_env=argo_env, 
+    future.seed=TRUE
+  )
+})
+```
+
+Ensure fitting worked for all features, and extract the parameters into one matrix.
+The columns correspond to specific bandwidth and noise terms, but since we are dealing
+with parameters in the background, we don't need them to be identified here. I add
+a commented line so the user knows what they correspond to. 
+
+
+```{r, extract params,cache=T}
+# check if there are any problems in convergence
+sum(vapply(fits, `[[`, integer(1), "ok")) # all genes pass 
+# extract fitted parameters
+kernel_params<- do.call(rbind, lapply(fits, `[[`, 'par'))
+rownames(kernel_params) <- features_to_fit
+# colnames(kernel_params) <- c('bw','sigma_f','sigma_d',
+#                              'sigma_n1','sigma_n2','sigma_n3')
+```
+
+## Run the ARGO contrast test and extract results for each gene
+
+We now compute the test statistic for the given contrast vector and it's covariance
+under the corresponding null hypothesis. We then use these quantities to derive the 
+level-ALPHA confidence bands and the analytical pvalue for the gene. The output is 
+a list with these four quantities for each gene. 
+
+
+```{r, run contrast test,cache=T}
+system.time({
+  ccmat<-generate_cc_matrix(argo_env$CONTRAST_VEC) # build contrast matrix
+
+  argo_res <- future_lapply(
+    features_to_fit,
+    FUN = run_contrast_test,
+    kernel_params=kernel_params,
+    ccmat=ccmat,
+    argo_env=argo_env,
+    future.seed=TRUE
+  )
+})
+
+sum(vapply(argo_res, `[[`, integer(1), "ok")) # all genes pass
+```
+
+## get summary of results for each gene
+
+We call a simple R function use the test statistic and confidence bands for each 
+gene to compute simple summary statistics that can be used to rank the results. 
+The columns of the table indicate the following:
+
+<!-- * max_deviation : max absolute deviation of test statistic if it exceeds the  -->
+<!--       confidence band; zero otherwise. -->
+<!-- * poe_up/dn : proportion of bins where test statistic exceeds conf bands in either  -->
+<!--       direction -->
+<!-- * auec_up/dn : area under curve over intervals where test statistic exceeds the upper/ -->
+<!--       lower conf bands respectively -->
+<!-- * neglogp : The analytical neglogp value for the gene -->
+
+```{r, summarize results, cache=T}
+res <- do.call(rbind, lapply(argo_res, summarize_argo_excursions))
+res <- res %>% as.data.frame() %>%
+       mutate(gene=features_to_fit) %>%
+       relocate(gene) %>%
+       arrange(desc(neglogp), raw_max_dev)
+
+head(res)
+```
+
+## Visualize top genes
+
+We can now visualize the posterior fits and confidence bands for the top differential
+genes. 
+
+```{r, visualize fits, cache=TRUE}
+features_to_plot <- res %>% head(n=2) %>% pull(gene) 
+
+outs <- future_lapply(
+  features_to_plot,
+  FUN=visualize_fits,
+  kernel_params,
+  argo_res,
+  argo_env,
+  future.seed=TRUE
+)
+
+if(all(vapply(outs, `[[`, integer(1), "ok"))){
+  figs <- lapply(outs, '[', c('posterior','conf_band'))
+  wrap_plots(unlist(figs, recursive=FALSE), ncol=2)
+}
+
+```
+
+## View heatmap of differential trends across all genes
+
+A binary heatmap showing patterns of differential expression along isodepth across
+the entire panel of genes.
+
+```{r, heatmap }
+stat_binary <- compute_stat_binary(argo_res)
+
+Heatmap(stat_binary,
+        name = 'binary \nstatistic',
+        show_row_names = TRUE,
+        show_column_names = TRUE,
+        cluster_columns = FALSE,
+        row_names_gp = gpar(fontsize=4),
+        column_names_gp = gpar(fontsize=8),
+        col =  c("1" = "red3","0" = "lightgrey", "-1" = "navy"),
+        heatmap_legend_param = list(color_bar = "discrete")
+      )
+
+# Turn off parallel backends
+future::plan(future::sequential)
+```
+
