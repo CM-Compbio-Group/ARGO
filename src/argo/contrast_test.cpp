@@ -167,26 +167,24 @@ List ARGO_contrast_test(
 // [[Rcpp::export]]
 double compute_analytic_pval(const arma::mat& cov_statistic, 
                              const arma::vec& test_statistic,
-                             double var_explained=0.99,
-                             double ridge_penalty=1e-4){
+                             double var_explained=0.99
+                             ){
   
   arma::vec eigval;
   arma::mat eigvec;
-  
   arma::eig_sym(eigval, eigvec, cov_statistic);
   
-  eigval = arma::reverse(eigval);
-  eigvec=arma::fliplr(eigvec);
   
+  eigval = arma::clamp(arma::reverse(eigval), 0.0, arma::datum::inf);
   arma::vec cum_var=arma::cumsum(eigval) / arma::accu(eigval);
-  arma::uword K = arma::accu(cum_var <= var_explained);
-  
+  arma::uword K = std::min<arma::uword>(arma::accu(cum_var < var_explained) + 1, eigval.n_elem);
   if(K == 0) K=1;
   arma::vec lambda_vals=eigval.head(K);
-  arma::mat phi=eigvec.head_cols(K);
+  
+  arma::mat phi=arma::fliplr(eigvec).eval().head_cols(K);
   arma::vec phi_g= phi.t()*test_statistic;
   
-  double dobs= arma::accu(arma::square(phi_g)/ (lambda_vals + ridge_penalty));
+  double dobs= arma::accu(arma::square(phi_g)/ (lambda_vals));
   double ln_p=R::pchisq(dobs, static_cast<double>(K), 0, 1);
   double log10_p = ln_p/std::log(10.0);
   return -log10_p;
@@ -204,7 +202,7 @@ arma::vec KLT_conf_band_scheffe(const arma::mat& cov_statistic,
   eigval=arma::clamp(eigval, 0.0, arma::datum::inf);
   
   arma::vec cum_var=arma::cumsum(eigval)/arma::accu(eigval);
-  arma::uword K=arma::accu(cum_var <= var_explained);
+  arma::uword K=std::min<arma::uword>(arma::accu(cum_var < var_explained)+1, eigval.n_elem);
   if(K==0) K=1;
   
   double thresh=R::qchisq(conf_level, K, 1, 0);
@@ -216,7 +214,7 @@ arma::vec KLT_conf_band_scheffe(const arma::mat& cov_statistic,
 
 // [[Rcpp::export]]
 Rcpp::NumericVector KLT_conf_band_mc(const arma::mat& cov_statistic, 
-                           double conf_level=0.99,
+                           double conf_level=0.95,
                            double var_explained=0.99,
                            int n_samples=1e4){
   
@@ -229,7 +227,7 @@ Rcpp::NumericVector KLT_conf_band_mc(const arma::mat& cov_statistic,
   eigvec=arma::fliplr(eigvec);
   
   arma::vec cum_var=arma::cumsum(eigval)/arma::accu(eigval);
-  arma::uword K=arma::accu(cum_var <= var_explained);
+  arma::uword K=std::min<arma::uword>(arma::accu(cum_var < var_explained)+1, eigval.n_elem);
   if(K==0) K=1;
   
   double thresh=R::qchisq(conf_level, K, 1, 0);

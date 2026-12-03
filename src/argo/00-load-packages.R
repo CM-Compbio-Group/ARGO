@@ -19,10 +19,10 @@ suppressMessages({
   Rcpp::sourceCpp(here::here('src/argo/likelihood_and_gradients.cpp'))
   Rcpp::sourceCpp(here::here('src/argo/contrast_test.cpp'))
   
-  source(here::here('src/R/prepare_data.R'))
-  source(here::here('src/R/r_wrappers.R'))
-  source(here::here('src/R/generate_cc_matrix.R'))
-  source(here::here('src/R/plot_posterior.R'))
-  source(here::here('src/R/plot_conf_bands.R'))
+  source(here::here('src/argo/prepare_data.R'))
+  source(here::here('src/argo/r_wrappers.R'))
+  source(here::here('src/argo/generate_cc_matrix.R'))
+  source(here::here('src/argo/plot_posterior.R'))
+  source(here::here('src/argo/plot_conf_bands.R'))
   
 })

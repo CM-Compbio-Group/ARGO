@@ -105,9 +105,9 @@ argo_env <- argo_prepare_data(counts, metadata, N_BINS = 30L,
                               intercept_column = 'donor_id')
 
 argo_env$KERNEL <- 'RBF' # one of 'RBF' ,'Matern3' or 'Matern5'
-argo_env$FIT_RANDOM_INTERCEPT <- TRUE #whether to include a donor-specific random intercept
+argo_env$FIT_RANDOM_INTERCEPT <- FALSE #whether to include a donor-specific random intercept
 argo_env$CONTRAST_VEC <- c(0, -1, 1) # what contrast to fit to data
-argo_env$ALPHA <- 0.99 # level to build confidence bands
+argo_env$ALPHA <- 0.95 # level to build confidence bands
 ```
 ## Fit GP parameters
 
@@ -173,6 +173,7 @@ system.time({
 })
 
 sum(vapply(argo_res, `[[`, integer(1), "ok")) # all genes pass
+names(argo_res) <- features_to_fit
 ```
 
 ## get summary of results for each gene
@@ -236,8 +237,8 @@ Heatmap(stat_binary,
         show_row_names = TRUE,
         show_column_names = TRUE,
         cluster_columns = FALSE,
-        row_names_gp = gpar(fontsize=4),
-        column_names_gp = gpar(fontsize=8),
+        row_names_gp = gpar(fontsize=2),
+        column_names_gp = gpar(fontsize=6),
         col =  c("1" = "red3","0" = "lightgrey", "-1" = "navy"),
         heatmap_legend_param = list(color_bar = "discrete")
       )

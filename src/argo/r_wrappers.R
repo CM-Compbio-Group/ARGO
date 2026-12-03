@@ -171,9 +171,6 @@ summarize_argo_excursions <- function(obj){
   pos_roi <- which(s > b)  
   neg_roi <- which(s < -b)
   
-  raw_max_pos <- max(s)
-  raw_max_neg <- min(s)
-  
   sig_pos_peak <- ifelse(any(pos_roi), max(s[pos_roi]), 0)
   sig_neg_peak <- ifelse(any(neg_roi), abs(min(s[neg_roi])), 0)
   
@@ -189,14 +186,14 @@ summarize_argo_excursions <- function(obj){
   
   tibble(neglogp = obj$neglogp, 
          raw_max_dev = ifelse(any(abs(s) > b), max(abs(s)), 0), 
-         max_pos_dev = ifelse(any(pos_roi), max(s[pos_roi]), max(s)),
-         max_neg_dev = ifelse(any(neg_roi), min(s[neg_roi]), min(s)),
+         sig_pos_peak = sig_pos_peak,
+         sig_neg_peak = sig_neg_peak,
          pos_mass = pos_mass,
          neg_mass = neg_mass,
          n_pos_bins = length(pos_roi),
          n_neg_bins = length(neg_roi),
          net_sign = net_sign, 
-         directed_deviation = ifelse(net_sign > 0, max_pos_dev, max_neg_dev),
+         directed_deviation = ifelse(net_sign > 0, max(s), min(s)),
          polarity = polarity
     )
 }

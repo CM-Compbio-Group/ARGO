@@ -38,6 +38,8 @@ void update_ARGO_cache(const arma::vec& par,
   }
   
   cache.last_par=par;
+  cache.last_fit_KERNEL=KERNEL;
+  cache.last_fit_INTERCEPT=FIT_RANDOM_INTERCEPT;
   
   int p=par.n_elem; //no. of parameters
   double bw=std::exp(par(0));
